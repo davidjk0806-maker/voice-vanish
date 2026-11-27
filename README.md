@@ -8,6 +8,16 @@ the Wither are never removed.
 - `voice-listener/` - a Python script that listens to your mic with Vosk and sends
   what you say to the mod
 
+## Set it up with an AI assistant
+
+If you use an AI coding tool (Claude Code, Codex, Cursor, Copilot, Gemini CLI...), clone
+this repo, open the folder in the tool, and paste:
+
+> Set up Voice Vanish on my computer by following AGENTS.md. Ask me before installing anything system-wide.
+
+[`AGENTS.md`](AGENTS.md) has step-by-step instructions written for AI agents (`CLAUDE.md`
+points to the same file). You'll still need to launch Minecraft yourself when it asks.
+
 ## Install the mod
 
 1. Install [Fabric Loader](https://fabricmc.net/use/) 0.20.1+ for Minecraft 26.3.
