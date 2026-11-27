@@ -3,7 +3,7 @@
 	"id": "voicevanish",
 	"version": "${version}",
 	"name": "Voice Vanish",
-	"description": "Say a block or entity name out loud and it vanishes from every chunk a player is standing in.",
+	"description": "Say a block or mob name out loud and everything with that word in its name vanishes from the 3x3 chunks around every player.",
 	"authors": [
 		"Me!"
 	],

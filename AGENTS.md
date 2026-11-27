@@ -2,11 +2,14 @@
 
 You are helping someone set up **Voice Vanish** on their own computer. It has two parts:
 
-1. **The mod**: a Fabric mod for **Minecraft 26.3** (`voicevanish-1.0.0.jar`). When it hears
-   a block or entity name, it removes that block or entity from every chunk a player is
-   standing in. Players, the Ender Dragon and the Wither are never removed.
+1. **The mod**: a Fabric mod for **Minecraft 26.3** (`voicevanish-1.1.0.jar`). When it hears
+   a word from a block or mob name, it removes every block and mob whose name contains it,
+   even inside another word ("grass" also hits Seagrass), from the 3x3 chunks around each player (`chunk_radius` in the config).
+   Players, the Ender Dragon and the Wither are never removed.
 2. **The voice listener** (`voice-listener/listener.py`): a Python script that transcribes
-   the microphone with Vosk and POSTs the text to the mod's HTTP endpoint (`/say`, port 8765).
+   the microphone with Whisper (`faster-whisper`, model `tiny.en`) and POSTs each phrase to
+   the mod's HTTP endpoint (`/say`, port 8765). At startup it fetches `GET /words` and uses
+   it to fix near-misses.
 
 Work through the steps below in order. Explain what you're about to do before each step,
 and check the result before moving on.
@@ -39,7 +42,7 @@ Before doing anything, find out:
 - Whether they already have **Fabric Loader for 26.3** installed, and whether they use the
   official launcher or a different one (Prism, MultiMC, Modrinth App, CurseForge). Other
   launchers keep their own `mods` folder per instance, so ask them where it is.
-- The **name** they want shown in chat (`MY_NAME`).
+- The **name** they want to appear as in the server log (`MY_NAME`).
 
 ## Step 1 - Install Fabric Loader for 26.3
 
@@ -82,7 +85,7 @@ The default `mods` folder for the official launcher:
 
 For a server, it's `<server folder>/mods`. Create the folder if it doesn't exist.
 
-1. **Voice Vanish:** download `voicevanish-1.0.0.jar` from the latest release:
+1. **Voice Vanish:** download `voicevanish-1.1.0.jar` from the latest release:
    https://github.com/davidjk0806-maker/voice-vanish/releases/latest
    (or `gh release download --repo davidjk0806-maker/voice-vanish --pattern '*.jar'`).
    If you'd rather build it, see "Building from source" below.
@@ -104,9 +107,13 @@ next to the `mods` folder:
 ```properties
 token=<random string>
 port=8765
+chunk_radius=1
 ```
 
-Then read the `token` value from that file. If the file is missing, check
+Then read the `token` value from that file. The same folder also gets
+`voicevanish-categories.txt`. If the user wants their own trigger words (like "wood" = logs
+and planks), edit that file. The format is explained at the top, and mistakes are logged at
+server startup. If the file is missing, check
 `logs/latest.log` for lines containing `Voice Vanish`.
 
 Quick in-game test: `/vv dirt` needs operator permission, so in singleplayer the world
@@ -115,29 +122,30 @@ needs cheats on. If cheats are off, the user can go to **Open to LAN** and turn 
 
 ## Step 4 - Set up the voice listener
 
-You need Python 3.9 or newer. Run these from the repo's `voice-listener` folder.
+You need **Python 3.10 - 3.14**. Python 3.15 doesn't work yet, because `onnxruntime`, a
+dependency of `faster-whisper`, has no build for it. Check with `python3 --version`. If
+the only Python they have is 3.15, ask before installing an older one. If `uv` is
+available, `uv venv --python 3.14 .venv` gets one without touching the system Python.
+
+Run these from the repo's `voice-listener` folder:
 
 **macOS / Linux**
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-curl -LO https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-unzip -q vosk-model-small-en-us-0.15.zip && rm vosk-model-small-en-us-0.15.zip
 ```
 
 **Windows (PowerShell)**
 ```powershell
-py -m venv .venv
+py -3.14 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-curl.exe -LO https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-tar -xf vosk-model-small-en-us-0.15.zip; del vosk-model-small-en-us-0.15.zip
 ```
 
 On Linux, `sounddevice` also needs PortAudio. Ask before running
 `sudo apt install libportaudio2`, or the equivalent for their distro.
 
-The model must end up as `voice-listener/vosk-model-small-en-us-0.15/`, with `am/`,
-`conf/` and `graph/` directly inside it.
+There's no model to download by hand. On its first run, the listener downloads the Whisper
+`tiny.en` model (about 75 MB) into `voice-listener/whisper-models/`.
 
 ## Step 5 - Configure `listener.py`
 
@@ -145,6 +153,12 @@ Edit only the block at the top marked `EDIT THESE`:
 
 - `TOKEN`: the value from `voicevanish.properties`.
 - `MY_NAME`: the name the user chose.
+- `MIC`: leave as `""` for the system default input. Otherwise, run
+  `.venv/bin/python listener.py --mics` (Windows: `.venv\Scripts\python listener.py --mics`),
+  show the user the list, and ask which one they speak into. Set `MIC` to part of that
+  device's name, which is more stable than the number. Any device type works, because the
+  listener records at the device's own sample rate and converts it.
+  `--mic <number or name>` on the command line overrides `MIC` for one run.
 - `SERVER_URL`: keep `http://127.0.0.1:8765/say` if Minecraft runs on the same computer.
   For a remote server, use `http://<server IP>:<port>/say`, with the port from the
   server's config. The server owner may have to allow that port through their firewall.
@@ -154,8 +168,8 @@ Edit only the block at the top marked `EDIT THESE`:
 Run these checks without a microphone:
 
 ```sh
-# model loads
-.venv/bin/python -c "from vosk import Model, SetLogLevel; SetLogLevel(-1); Model('vosk-model-small-en-us-0.15'); print('model OK')"
+# Whisper loads (also downloads the model the first time)
+.venv/bin/python -c "from faster_whisper import WhisperModel; WhisperModel('tiny.en', download_root='whisper-models'); print('model OK')"
 # endpoint reachable (with the world open); expect HTTP 401 "Bad token"
 curl -i -X POST -H "X-Token: wrong" -d "dirt" http://127.0.0.1:8765/say
 ```
@@ -163,19 +177,21 @@ curl -i -X POST -H "X-Token: wrong" -d "dirt" http://127.0.0.1:8765/say
 On Windows, use `.venv\Scripts\python` and `curl.exe`. A 401 means the mod is running and
 reachable. A "connection refused" means the world isn't open, or the port/IP is wrong.
 
-Then have the user run the listener and speak a block or mob name, for example "dirt" or
-"creeper":
+Then have the user run the listener, and say a block or mob name with a short pause after
+it, for example "dirt" or "creeper":
 
 ```sh
 .venv/bin/python listener.py        # Windows: .venv\Scripts\python listener.py
 ```
 
+At startup the listener prints `Microphone: <name>`. Check that it's the mic the user is
+actually speaking into.
+
 - **macOS:** the first run asks for microphone permission for the terminal app. If it
   was denied, enable it under System Settings > Privacy & Security > Microphone.
 - **Windows:** check Settings > Privacy > Microphone.
 
-The listener prints `heard: ...`, then the server's reply. Everyone in the game also sees a
-`[Voice Vanish]` chat message.
+Once working, the listener prints `heard: ...` and then the server's reply.
 
 ## Troubleshooting
 
@@ -185,8 +201,11 @@ The listener prints `heard: ...`, then the server's reply. Everyone in the game 
 | Mod not listed / no `voicevanish.properties` | Wrong `mods` folder, or the launcher profile isn't Fabric 26.3 |
 | `couldn't open port 8765` in the log | Another program is using the port. Change `port=` in the config, restart, and update `SERVER_URL` |
 | `server said 401` | `TOKEN` in `listener.py` doesn't match the config |
-| `No block or entity names in: ...` | Vosk misheard. Speak clearly, or test the same words with `/vv` |
-| Listener hears nothing | Microphone permission, or the wrong default input device |
+| `pip install` fails on `onnxruntime` | Python 3.15 or newer. Use Python 3.10 - 3.14 for the venv |
+| `No block or entity names in: ...` | Whisper misheard. Pause after the name, or try `WHISPER_MODEL = "base.en"` |
+| Listener never prints `heard:` | Wrong mic (check the `Microphone:` line and set `MIC`), microphone permission, or the room is so loud every sound counts as speech. Raise `MIN_LEVEL` |
+| `No microphone matching ...` | The `MIC` setting doesn't match any device. The message lists the ones that exist |
+| `Couldn't get the word list` at startup | The world/server isn't running, or the token/URL is wrong. Near-miss fixing is off, but listening still works |
 
 ## Building from source (optional)
 
