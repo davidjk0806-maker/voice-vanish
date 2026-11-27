@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Python listener
+.venv/
+__pycache__/
+*.pyc
+vosk-model-*/
+vosk-model-*.zip
+
+# Gradle / Fabric (also covered by the mod's own .gitignore)
+.gradle/
+build/
+run/
